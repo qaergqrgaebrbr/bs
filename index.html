@@ -49,6 +49,7 @@
       border-radius: 8px;
       padding: 8px 10px;
       cursor: pointer;
+      font-size: 12px;
     }
     #hud button.active {
       background: #4a6b3c;
@@ -82,6 +83,59 @@
       display: none;
       pointer-events: none;
     }
+    #taskbar {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.5);
+      padding: 12px 16px;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+      user-select: none;
+      color: #fff;
+      font-size: 14px;
+      max-width: 400px;
+      text-align: center;
+    }
+    #hotbar {
+      position: absolute;
+      bottom: 16px;
+      right: 16px;
+      background: rgba(0,0,0,0.5);
+      padding: 8px;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      pointer-events: auto;
+      user-select: none;
+      display: flex;
+      gap: 6px;
+    }
+    .hotbar-slot {
+      width: 50px;
+      height: 50px;
+      background: rgba(31, 42, 31, 0.8);
+      border: 2px solid rgba(255,255,255,0.18);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 24px;
+      cursor: pointer;
+      transition: all 0.1s;
+    }
+    .hotbar-slot.active {
+      background: rgba(74, 107, 60, 1);
+      border-color: rgba(255,255,255,0.5);
+      transform: scale(1.1);
+    }
+    .hotbar-slot:hover {
+      border-color: rgba(255,255,255,0.3);
+    }
     #start {
       position: fixed;
       inset: 0;
@@ -112,6 +166,7 @@
       <h1>Woods Explorer</h1>
       <p>WASD move, mouse look, Space jump. Click to lock pointer.</p>
       <p>Use the toggles for flashlight, axe, and lantern.</p>
+      <p>1-3 to switch hotbar items. Click to use axe on trees.</p>
       <button id="playBtn">Start Exploring</button>
     </div>
   </div>
@@ -129,6 +184,12 @@
     </div>
     <div id="crosshair">+</div>
     <div id="info"></div>
+    <div id="taskbar">Tasks: Collect wood with axe | Find all creatures | Explore structures</div>
+    <div id="hotbar">
+      <div class="hotbar-slot active" data-item="0">🔦</div>
+      <div class="hotbar-slot" data-item="1">🪓</div>
+      <div class="hotbar-slot" data-item="2">🏮</div>
+    </div>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -143,11 +204,15 @@ let direction = new THREE.Vector3();
 let flashlightOn = false;
 let axeOn = false;
 let lanternOn = false;
+let woodCollected = 0;
+let currentHotbarItem = 0;
 
 let dayTime = 0;
 let isNight = false;
 
 const creatures = [];
+const trees = [];
+const structures = [];
 const raycaster = new THREE.Raycaster();
 const center = new THREE.Vector2(0, 0);
 
@@ -159,7 +224,9 @@ const ui = {
   animalLabel: document.getElementById('animalLabel'),
   flashlightBtn: document.getElementById('flashlightBtn'),
   axeBtn: document.getElementById('axeBtn'),
-  lanternBtn: document.getElementById('lanternBtn')
+  lanternBtn: document.getElementById('lanternBtn'),
+  taskbar: document.getElementById('taskbar'),
+  hotbarSlots: document.querySelectorAll('.hotbar-slot')
 };
 
 init();
@@ -205,6 +272,7 @@ function init() {
   scene.add(ground);
 
   addForest();
+  addStructures();
   addAmbientDecor();
   addCreatures();
 
@@ -251,6 +319,11 @@ function setupInput(flashlight, lantern) {
     if (e.code === 'KeyA') move.left = true;
     if (e.code === 'KeyD') move.right = true;
     if (e.code === 'Space') move.jump = true;
+    
+    // Hotbar selection
+    if (e.code === 'Digit1') selectHotbarItem(0);
+    if (e.code === 'Digit2') selectHotbarItem(1);
+    if (e.code === 'Digit3') selectHotbarItem(2);
   });
 
   document.addEventListener('keyup', (e) => {
@@ -259,6 +332,16 @@ function setupInput(flashlight, lantern) {
     if (e.code === 'KeyA') move.left = false;
     if (e.code === 'KeyD') move.right = false;
     if (e.code === 'Space') move.jump = false;
+  });
+
+  document.addEventListener('click', () => {
+    if (currentHotbarItem === 1 && axeOn) {
+      checkTreeHit();
+    }
+  });
+
+  ui.hotbarSlots.forEach((slot, index) => {
+    slot.onclick = () => selectHotbarItem(index);
   });
 
   ui.flashlightBtn.onclick = () => {
@@ -288,11 +371,32 @@ function setupInput(flashlight, lantern) {
   };
 }
 
+function selectHotbarItem(index) {
+  currentHotbarItem = index;
+  ui.hotbarSlots.forEach((slot, i) => {
+    slot.classList.toggle('active', i === index);
+  });
+  
+  if (index === 0) {
+    flashlightOn = true;
+    ui.flashlightBtn.classList.add('active');
+    ui.flashlightBtn.textContent = 'Flashlight On';
+  } else if (index === 1) {
+    axeOn = true;
+    ui.axeBtn.classList.add('active');
+    ui.axeBtn.textContent = 'Axe On';
+  } else if (index === 2) {
+    lanternOn = true;
+    ui.lanternBtn.classList.add('active');
+    ui.lanternBtn.textContent = 'Lantern On';
+  }
+}
+
 function addForest() {
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b3a29, roughness: 1 });
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f5a2b, roughness: 1 });
 
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 350; i++) {
     const x = (Math.random() - 0.5) * 900;
     const z = (Math.random() - 0.5) * 900;
     if (Math.hypot(x, z) < 60) continue;
@@ -314,7 +418,60 @@ function addForest() {
     crown.castShadow = true;
     crown.receiveShadow = true;
     scene.add(crown);
+
+    trees.push({ trunk, crown, health: 100, x, z });
   }
+}
+
+function addStructures() {
+  // Cabin 1
+  addCabin(100, 80);
+  // Cabin 2
+  addCabin(-120, -150);
+  // Tower
+  addTower(150, -100);
+}
+
+function addCabin(x, z) {
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 1 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xa0522d, roughness: 1 });
+  
+  // Walls
+  const walls = new THREE.Mesh(
+    new THREE.BoxGeometry(8, 5, 8),
+    woodMat
+  );
+  walls.position.set(x, 2.5, z);
+  walls.castShadow = true;
+  walls.receiveShadow = true;
+  scene.add(walls);
+
+  // Roof
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(6, 4, 4),
+    roofMat
+  );
+  roof.position.set(x, 7, z);
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  scene.add(roof);
+
+  structures.push({ mesh: walls, type: 'cabin', x, z });
+}
+
+function addTower(x, z) {
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x696969, roughness: 1 });
+  
+  const tower = new THREE.Mesh(
+    new THREE.CylinderGeometry(3, 3.2, 12, 16),
+    stoneMat
+  );
+  tower.position.set(x, 6, z);
+  tower.castShadow = true;
+  tower.receiveShadow = true;
+  scene.add(tower);
+
+  structures.push({ mesh: tower, type: 'tower', x, z });
 }
 
 function addAmbientDecor() {
@@ -381,21 +538,99 @@ function addCreatures() {
 function createCreatureMesh(data) {
   let mesh;
   if (data.type === 'insect') {
-    mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(data.radius, 12, 12),
-      new THREE.MeshStandardMaterial({ color: data.color, emissive: data.name === 'Firefly' ? 0x332200 : 0x000000, emissiveIntensity: 0.7 })
+    const group = new THREE.Group();
+    
+    // Body
+    const body = new THREE.Mesh(
+      new THREE.SphereGeometry(data.radius * 0.8, 8, 8),
+      new THREE.MeshStandardMaterial({ color: data.color, emissive: data.name === 'Firefly' ? 0xffdd66 : 0x000000, emissiveIntensity: 0.7 })
     );
+    
+    // Head
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(data.radius * 0.5, 8, 8),
+      new THREE.MeshStandardMaterial({ color: data.color })
+    );
+    head.position.z = data.radius * 0.8;
+    
+    // Legs (6 small cylinders)
+    for (let i = 0; i < 6; i++) {
+      const legGeo = new THREE.CylinderGeometry(data.radius * 0.1, data.radius * 0.08, data.radius * 0.6, 4);
+      const leg = new THREE.Mesh(legGeo, new THREE.MeshStandardMaterial({ color: data.color }));
+      leg.position.y = -data.radius * 0.4;
+      leg.position.x = Math.cos((i / 6) * Math.PI * 2) * data.radius * 0.5;
+      leg.position.z = Math.sin((i / 6) * Math.PI * 2) * data.radius * 0.3;
+      group.add(leg);
+    }
+    
+    group.add(body);
+    group.add(head);
+    mesh = group;
   } else {
     const body = new THREE.Group();
-    const torso = new THREE.Mesh(new THREE.SphereGeometry(data.radius, 12, 12), new THREE.MeshStandardMaterial({ color: data.color, roughness: 1 }));
-    const head = new THREE.Mesh(new THREE.SphereGeometry(data.radius * 0.55, 12, 12), new THREE.MeshStandardMaterial({ color: data.color }));
-    head.position.set(data.radius * 0.75, data.radius * 0.15, 0);
-    torso.castShadow = head.castShadow = true;
-    body.add(torso, head);
+    
+    // Torso
+    const torso = new THREE.Mesh(
+      new THREE.SphereGeometry(data.radius, 12, 12),
+      new THREE.MeshStandardMaterial({ color: data.color, roughness: 1 })
+    );
+    
+    // Head
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(data.radius * 0.6, 12, 12),
+      new THREE.MeshStandardMaterial({ color: data.color })
+    );
+    head.position.set(data.radius * 0.8, data.radius * 0.3, 0);
+    
+    // Ears
+    const earGeo = new THREE.ConeGeometry(data.radius * 0.3, data.radius * 0.8, 8);
+    const earMat = new THREE.MeshStandardMaterial({ color: data.color });
+    const leftEar = new THREE.Mesh(earGeo, earMat);
+    leftEar.position.set(data.radius * 0.5, data.radius * 1.0, -data.radius * 0.3);
+    const rightEar = new THREE.Mesh(earGeo, earMat);
+    rightEar.position.set(data.radius * 0.5, data.radius * 1.0, data.radius * 0.3);
+    
+    // Legs
+    for (let i = 0; i < 4; i++) {
+      const legGeo = new THREE.CylinderGeometry(data.radius * 0.2, data.radius * 0.15, data.radius * 0.8, 6);
+      const leg = new THREE.Mesh(legGeo, new THREE.MeshStandardMaterial({ color: data.color }));
+      leg.position.y = -data.radius * 0.6;
+      leg.position.x = (i % 2 === 0 ? -1 : 1) * data.radius * 0.5;
+      leg.position.z = (i < 2 ? -1 : 1) * data.radius * 0.4;
+      body.add(leg);
+    }
+    
+    torso.castShadow = true;
+    head.castShadow = true;
+    leftEar.castShadow = true;
+    rightEar.castShadow = true;
+    
+    body.add(torso, head, leftEar, rightEar);
     mesh = body;
   }
   mesh.userData = { ...data };
   return mesh;
+}
+
+function checkTreeHit() {
+  raycaster.setFromCamera(center, camera);
+  const treeObjects = trees.map(t => t.trunk);
+  const hits = raycaster.intersectObjects(treeObjects);
+
+  if (hits.length && hits[0].distance < 15) {
+    const hitTrunk = hits[0].object;
+    const treeData = trees.find(t => t.trunk === hitTrunk);
+    if (treeData) {
+      treeData.health -= 25;
+      if (treeData.health <= 0) {
+        scene.remove(treeData.trunk);
+        scene.remove(treeData.crown);
+        woodCollected += 5;
+        ui.taskbar.textContent = `Wood collected: ${woodCollected} | Tasks: Collect more wood | Find all creatures | Explore structures`;
+        trees.splice(trees.indexOf(treeData), 1);
+      }
+    }
+  }
 }
 
 function animate() {
@@ -437,8 +672,8 @@ function updateMovement(dt) {
 
   const speed = 18;
   direction.set(0, 0, 0);
-  if (move.forward) direction.z -= 1;
-  if (move.backward) direction.z += 1;
+  if (move.forward) direction.z += 1;
+  if (move.backward) direction.z -= 1;
   if (move.left) direction.x -= 1;
   if (move.right) direction.x += 1;
   direction.normalize();
@@ -460,7 +695,7 @@ function updateMovement(dt) {
 
   const pulse = 1 + Math.sin(performance.now() * 0.01) * 0.15;
   if (window.updatePlayerLights) window.updatePlayerLights();
-  if (axeOn) ui.animalLabel.textContent = 'Target: Axe equipped';
+  if (axeOn) ui.animalLabel.textContent = 'Target: Axe equipped (Click to cut)';
   if (flashlightOn) camera.children.forEach(c => { if (c.isSpotLight) c.intensity = 3.5; });
   if (lanternOn) camera.children.forEach(c => { if (c.isPointLight) c.intensity = 2.2 * pulse; });
 
@@ -479,7 +714,11 @@ function updateCreatures(dt) {
     if (c.userData.type === 'insect') {
       c.position.y = c.userData.baseY + Math.sin(performance.now() * 0.01 + c.position.x) * 0.05;
       if (c.userData.name === 'Firefly') {
-        c.material.emissiveIntensity = isNight ? 1.8 : 0.2;
+        c.children.forEach(child => {
+          if (child.material && child.material.emissive) {
+            child.material.emissiveIntensity = isNight ? 1.8 : 0.2;
+          }
+        });
       }
     } else {
       c.position.y = c.userData.baseY;
@@ -507,7 +746,7 @@ function updateHoverInfo() {
   }
 
   ui.info.style.display = 'none';
-  ui.animalLabel.textContent = 'Target: None';
+  if (!axeOn) ui.animalLabel.textContent = 'Target: None';
 }
 
 function onResize() {
